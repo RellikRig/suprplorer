@@ -1,0 +1,155 @@
+extends layout
+block content
+  - var sym = coin.symbol
+  - var rate = v => { if (v == null) return '–'; var h = F.hashrate(v); return h.value + ' ' + h.unit; }
+  - var pctOf = v => v == null ? '–' : F.num(v, v < 10 ? 2 : 1) + '%'
+  - var coinsOf = v => v == null ? '–' : F.num(v, 1)
+  - var fees = p => (p.poolFee != null ? p.poolFee + '%' : '?') + ' + ' + (p.minerFee != null ? p.minerFee + '%' : '?')
+  - var dayOf = ts => ts ? new Date(ts * 1000).toISOString().slice(0, 10) : ''
+  .page-head
+    h1 Miner benchmarks
+      span.sub Leading #{sym} miners tested side by side on their pools for 24 hours, each on its own card of the same model, measured from the shares the pools accepted.
+
+  if !tests.length
+    section.panel.section
+      p.empty The benchmark figures could not be loaded right now. Reload in a few minutes.
+
+  each t, ti in tests
+    - var final = t.status === 'final' || t.status === 'closed'
+    - var maxHs = Math.max(1, ...t.pools.map(p => (p.proven || 0) * (1 + (p.uncertainty || 0)) * 1.0), ...t.pools.map(p => p.says || 0))
+    - var noted = t.pools.filter(p => p.note || p.change)
+    - var top = t.pools.slice().sort((a, b) => (b.proven || 0) - (a.proven || 0))[0]
+    section.bench-test.section(id='test-' + t.id)
+      .bench-head
+        div
+          h2= t.title || 'SuprBench ' + t.id
+          p.dim= t.hardware
+        .bench-status(class=final ? 'is-final' : 'is-open')
+          b= final ? 'Final figures' : t.status === 'settlement' ? 'Settlement: provisional' : 'Running'
+          a.ext(href=t.url, rel='noopener', target='_blank') Open the full test ↗
+      if !final
+        p.bench-note
+          | #{t.note || 'The test is not closed yet.'}
+          |  Until it is closed, amounts are rounded (coins to half a coin, hashrates to three digits) so no pool can recognise the test miner.
+
+      .stats.four
+        - var gm = /^(?:NVIDIA |AMD )?(.*?(?:\d{3,5}(?: Ti| XT| XTX| SUPER)?))\s*(.*)$/.exec(t.gpu || '')
+        +stat('Card', gm ? gm[1] : (t.gpu || '–'), null, [gm && gm[2] ? gm[2].replace(/[()]/g, '').replace(/ (\d+ GB)/, ', $1') : null].concat((t.facts || []).slice(1)).filter(Boolean).join('; '))
+        +stat('Duration', t.hours ? F.num(t.hours) : '–', 'h', t.started ? 'From ' + F.utc(t.started) + (t.elapsed ? ', ' + F.duration(t.elapsed) + ' mined' : '') : null)
+        +stat('Blocks during the test', t.blocks != null ? F.num(t.blocks) : '–', null, Object.entries(t.blockWork || {}).map(([k, v]) => F.num(v.blocks) + ' ' + k).join(', ') + (t.height ? ', up to #' + F.num(t.height) : ''))
+        +stat('Fastest pair', top ? rate(top.proven).split(' ')[0] : '–', top ? rate(top.proven).split(' ')[1] : null, top ? top.miner + ' ' + top.version + ' on ' + top.pool : null)
+
+      section.panel.section
+        .panel-head
+          div
+            h2 Proven hashrate on one card
+            .note The difficulty of every share the pool accepted, added up and divided by the time: no trust in the miner's display or the pool's counter.
+          .bench-key(aria-hidden='true')
+            span
+              i.k-bar
+              | Proven
+            span
+              i.k-range
+              | 95% range
+            span
+              i.k-says
+              | Miner displays
+        ol.bench-bars
+          each p in t.pools
+            - var lo = (p.proven || 0) * (1 - (p.uncertainty || 0)), hi = (p.proven || 0) * (1 + (p.uncertainty || 0))
+            li(style='--c:' + (p.color || coin.accent))
+              span.lbl
+                b= p.miner + ' ' + p.version
+                span.dim= 'on ' + p.pool
+              span.bench-track(role='img', aria-label=p.miner + ' on ' + p.pool + ': proven ' + rate(p.proven) + ', miner displays ' + rate(p.says))
+                i.bar(style='width:' + (100 * (p.proven || 0) / maxHs).toFixed(2) + '%')
+                if p.uncertainty
+                  i.range(style='left:' + (100 * lo / maxHs).toFixed(2) + '%;width:' + (100 * (hi - lo) / maxHs).toFixed(2) + '%')
+                if p.says
+                  i.says(style='left:' + (100 * p.says / maxHs).toFixed(2) + '%', title='The miner displays ' + rate(p.says))
+              span.v
+                b= rate(p.proven)
+                small= p.uncertainty ? '±' + (p.uncertainty * 100).toFixed(1) + '%' : ''
+
+      section.panel.section
+        .panel-head
+          div
+            h2 All pairs
+            .note Ranked by the work left after the pool's fee. Expected is what the accepted shares are worth at the network difficulty after the pool fee, without luck; credited is what the pool booked for the test address.
+        .table-scroll
+          table.t.bench-t
+            thead
+              tr
+                th.num #
+                th Miner
+                th Pool
+                th.num(title='Pool fee + miner dev fee') Fees
+                th.num(title='Hashrate proven by accepted shares; below, what the miner itself displays') Proven
+                th.num(title='Mean board power') Power
+                th.num(title='Proven hashrate per watt') Per watt
+                th.num(title='Accepted shares worth at the network difficulty, after the pool fee, over the test') Expected
+                th.num(title='What the pool credited the test address (paid and pending)') Credited
+                th.num.hide-sm(title='Rejected shares') Rejected
+            tbody
+              each p in t.pools
+                - var ni = noted.indexOf(p)
+                tr
+                  td.num.muted= p.rank
+                  td.nowrap
+                    i.dot(style='--c:' + (p.color || coin.accent))
+                    if p.minerUrl
+                      a(href=p.minerUrl, rel='noopener nofollow', target='_blank')  #{p.miner} #{p.version}
+                    else
+                      |  #{p.miner} #{p.version}
+                    if ni >= 0
+                      sup: a.bench-ref(href='#bench-n-' + t.id + '-' + (ni + 1), aria-label='Note ' + (ni + 1))= ni + 1
+                  td
+                    if p.address
+                      a.pool-link(href=coin.base + '/address/' + p.address, title='Payout address of ' + p.label + ' on this explorer')= p.pool
+                    else
+                      span= p.pool
+                    if p.poolUrl
+                      |
+                      a.ext(href=p.poolUrl, rel='noopener nofollow', target='_blank', title=p.poolUrl) ↗
+                    .dim(style='font-size:12px')= p.scheme
+                  td.num.muted= fees(p)
+                  td.num
+                    b= rate(p.proven)
+                    if p.says
+                      .dim(style='font-size:12px') miner shows #{rate(p.says)}
+                  td.num.muted= p.power != null ? F.num(p.power) + ' W' : '–'
+                  td.num= p.perWatt != null ? rate(p.perWatt) + '/W' : '–'
+                  td.num
+                    if p.unpriced
+                      span.muted(title='Encrypted connection: single shares could not be read from the recording, so their worth is not priced') not priced
+                    else
+                      b= coinsOf(p.expected)
+                      span.dim  #{sym}
+                  td.num
+                    = coinsOf(p.credited)
+                    if p.poolBalance
+                      .dim(style='font-size:12px', title=p.poolBalance) pool balance
+                    else if p.paid != null && p.credited != null && p.paid < p.credited
+                      .dim(style='font-size:12px') #{coinsOf(p.paid)} paid
+                  td.num.hide-sm.muted= p.rejected != null ? pctOf(p.rejected) : '–'
+        if noted.length
+          ol.bench-notes
+            each p, ni in noted
+              li(id='bench-n-' + t.id + '-' + (ni + 1))
+                b #{p.miner} on #{p.pool}.
+                if p.note
+                  |  #{p.note}
+                if p.change
+                  |  #{p.change}
+
+      section.panel.section.prose.bench-about
+        h2 How the test works
+        p
+          | Each miner runs with default settings and the card's factory power limit on the pool of its choice, on the same blocks at the same time. Every pool message and share is recorded, together with the cards' power each second and every block seen by a neutral #{coin.name} node on the test machine.
+          | A share proves as many hashes as its difficulty; the sum over the test is the proven hashrate. A miner's own dev fee is already inside that figure, because fee time produces no shares for the test address.
+        p
+          | Suprnova runs SuprBench, and Suprnova and Suprminer are its own pool and miner, which is why every recording is published. The payout addresses are sealed as fingerprints until the end
+          if t.fingerprint
+            |  (latest fingerprint #[span.mono(title=t.fingerprint)= F.short(t.fingerprint, 10, 6)], #{F.num(t.fingerprints)} so far)
+          | .
+          | Pool hashrate and blocks of every pool are on #[a(href=coin.base + '/pools') Pools]; what a card earns at today's network is in the #[a(href=coin.base + '/calculator') calculator].

@@ -35,5 +35,8 @@
   "halving": 450000,
   "initialReward": "2000000000",
   "finality": 60,
-  "maturity": 100
+  "maturity": 100,
+  "suprbench": [
+    "261211001"
+  ]
 }

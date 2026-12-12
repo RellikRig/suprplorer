@@ -188,6 +188,62 @@ async function getPeers(coin) {
   return coin.peers;
 }
 
+// SuprBench: Suprnova's live tests of miners on their pools (www.suprnova.cc/suprbench/<coin>/<id>/). The
+// test page publishes its figures as data.json; the last good copy is kept in Redis, so the page survives an
+// outage of the source and follows the test through settlement to its final figures.
+const BENCH_ORIGIN = 'https://www.suprnova.cc/suprbench';
+const BENCH_FRESH = 10 * 60 * 1000;
+const httpUrl = u => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
+const benchNum = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const benchStr = (v, n = 600) => (v == null ? null : String(v).slice(0, n));
+function benchNormalize(coin, id, d) {
+  const n = benchNum, s = benchStr;
+  const pools = (Array.isArray(d.pools) ? d.pools : []).slice(0, 32).map(p => ({
+    rank: n(p.rank), minerRank: n(p.miner_rank), efficiencyRank: n(p.efficiency_rank),
+    pool: s(p.pool, 60), poolUrl: httpUrl(p.pool_url), miner: s(p.miner, 60), version: s(p.miner_version, 40),
+    minerUrl: httpUrl(p.miner_url), scheme: s(p.scheme, 20), poolFee: n(p.pool_fee), minerFee: n(p.miner_fee),
+    proven: n(p.proven_hs), uncertainty: n(p.uncertainty), says: n(p.miner_says_hs), poolShows: n(p.pool_shows_hs),
+    power: n(p.power_w), powerMax: n(p.power_max), perWatt: n(p.hs_per_w), tempMean: n(p.temp_mean),
+    expected: n(p.expected_neb), expectedGross: n(p.expected_neb_gross), credited: n(p.credited_neb), paid: n(p.paid_neb),
+    unpriced: !!p.expected_unpriced, rejected: n(p.rejected_pct), crashes: n(p.crashes), idle: n(p.idle_seconds),
+    reconnects: n(p.reconnects), shares: n(p.shares_accepted), firstShare: n(p.first_share_s),
+    pingMs: n(p.ping_ms), noticeBehindMs: n(p.notice_behind_ms), noticeFirst: n(p.notice_first),
+    protocol: s(p.protocol, 200), poolBalance: s(p.no_chain_payout, 400), note: s(p.note), change: s(p.change_note), color: /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : null,
+  }));
+  const bw = (d.network && d.network.block_work) || {};
+  return { id, url: `${BENCH_ORIGIN}/${coin.id}/${id}/`, title: s(d.title, 120), status: s(d.status, 20),
+    hardware: s(d.hardware, 300), gpu: s(d.gpu_short || d.gpu, 120), facts: (Array.isArray(d.gpu_facts) ? d.gpu_facts : []).slice(0, 8).map(x => s(x, 200)),
+    hours: n(d.planned_hours), started: n(d.started), elapsed: n(d.elapsed_s), generated: n(d.generated),
+    note: s(d.settlement_note || d.stop_note || d.extended_note, 1200), settleEta: s(d.settle_eta, 60), blockReward: n(d.block_reward),
+    blocks: n(d.network && d.network.blocks_seen), height: n(d.network && d.network.height),
+    blockWork: Object.fromEntries(Object.entries(bw).slice(0, 4).map(([k, v]) => [s(k, 20), { blocks: n(v.blocks), median: n(v.median) }])),
+    fingerprint: s(d.chain && d.chain.head, 64), fingerprints: n(d.chain && d.chain.entries),
+    pools: pools.sort((a, b) => (a.rank || 99) - (b.rank || 99)) };
+}
+async function suprbench(coin, redis) {
+  const ids = (coin.suprbench || []).filter(id => /^[0-9]{6,12}$/.test(id));
+  return (await Promise.all(ids.map(async id => {
+    const key = `${coin.prefix}:suprbench:${id}`;
+    let kept = null;
+    try { kept = JSON.parse(await redis.get(key)); } catch {}
+    // a closed test does not change any more: check it once a day
+    const fresh = kept && Date.now() - kept.at < (kept.test.status === 'final' || kept.test.status === 'closed' ? 86400000 : BENCH_FRESH);
+    if (fresh) return kept.test;
+    try {
+      const r = await fetch(`${BENCH_ORIGIN}/${coin.id}/${id}/data.json`, { headers: { 'user-agent': 'suprplorer-explorer' },
+        signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const test = benchNormalize(coin, id, await r.json());
+      if (!test.pools.length) throw new Error('no pairs');
+      await redis.set(key, JSON.stringify({ at: Date.now(), test }));
+      return test;
+    } catch (e) {
+      console.error(coin.id, 'suprbench', id, e.message);
+      return kept ? kept.test : null;
+    }
+  }))).filter(Boolean);
+}
+
 // ------------------------------------------------------------------ per coin
 
 function coinRouter(coin, redis) {
@@ -643,6 +699,24 @@ function coinRouter(coin, redis) {
         chart: { id: 'c-trend', hist: hist.length, ahead, cards: trendCards.map(c => cards.indexOf(c)) } } });
   }));
 
+  // benchmarks: SuprBench live tests of miners on their pools (figures from the test page, linked to our labels)
+  r.get('/benchmarks', cached(), wrap(async (req, res) => {
+    if (!(coin.suprbench || []).length) return fail(res, 404, 'Not available', `There are no ${coin.name} benchmarks yet.`);
+    const tests = await suprbench(coin, redis);
+    const host = u => { try { return new URL(u).host.toLowerCase(); } catch { return null; } };
+    const labels = Object.entries(coin.labelMap).filter(([, l]) => l.category === 'pool');
+    for (const t of tests) for (const p of t.pools) {
+      // the pool's payout address in our labels: same site, or the same name
+      const hit = labels.find(([, l]) => l.url && host(l.url) === host(p.poolUrl)) ||
+        labels.find(([, l]) => l.name.toLowerCase() === String(p.pool || '').toLowerCase());
+      p.address = hit ? hit[0] : null;
+      p.label = hit ? hit[1].name : null;
+    }
+    render(res, 'benchmarks', `${coin.name} Miner Benchmarks – live 24-hour tests of miners and pools`, {
+      desc: `${coin.name} miner benchmarks: leading miners tested for 24 hours on their pools on identical GPUs, with the hashrate proven by accepted shares, power, efficiency, fees and the coins each pair earned.`,
+      tests });
+  }));
+
   r.get('/richlist', cached(), wrap(async (req, res) => {
     const [rl, tip] = await Promise.all([D.richlist(100), D.tip()]);
     render(res, 'richlist', `${coin.name} Rich List – top 100 addresses`, { rl, tip,
@@ -812,7 +886,7 @@ async function main() {
   }));
   app.get('/sitemap-pages.xml', (req, res) => res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(xml(
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + loc('/', null, 'daily', '0.8') +
-    coins.map(c => loc(c.base + '/', null, 'always', '1.0') + ['blocks', 'activity', 'models', 'mining', 'pools', 'calculator', 'market', 'emission', 'richlist', 'peers']
+    coins.map(c => loc(c.base + '/', null, 'always', '1.0') + ['blocks', 'activity', 'models', 'mining', 'pools', 'calculator', 'benchmarks', 'market', 'emission', 'richlist', 'peers']
       .map(p => loc(`${c.base}/${p}`, null, 'hourly', '0.8')).join('')).join('') + '</urlset>')));
 
   app.get('/_health', async (req, res) => {

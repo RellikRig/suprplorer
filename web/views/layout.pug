@@ -84,7 +84,7 @@ html(lang='en')
                 span.brand-by by Suprnova
           if coin
             nav.nav(aria-label='Main')
-              each item in [['', 'Overview', 'overview'], ['/blocks', 'Blocks', 'blocks'], ['/activity', 'Activity', 'activity'], ['/models', 'Models', 'models'], ['/mining', 'Mining', 'mining'], ['/pools', 'Pools', 'pools'], ['/calculator', 'Calculator', 'calculator'], ['/market', 'Market', 'market'], ['/emission', 'Emission', 'emission'], ['/richlist', 'Rich list', 'richlist'], ['/peers', 'Peers', 'network']]
+              each item in [['', 'Overview', 'overview'], ['/blocks', 'Blocks', 'blocks'], ['/activity', 'Activity', 'activity'], ['/models', 'Models', 'models'], ['/mining', 'Mining', 'mining'], ['/pools', 'Pools', 'pools'], ['/calculator', 'Calculator', 'calculator'], ['/benchmarks', 'Benchmarks', 'benchmarks'], ['/market', 'Market', 'market'], ['/emission', 'Emission', 'emission'], ['/richlist', 'Rich list', 'richlist'], ['/peers', 'Peers', 'network']]
                 a(href=coin.base + item[0] + (item[0] ? '' : '/'), aria-current=(page === item[2] || (item[2] === 'blocks' && (page === 'block' || page === 'miner-blocks')) ? 'page' : null))= item[1]
             form.topsearch(action=coin.base + '/search', method='get', role='search')
               +searchIcon
@@ -114,6 +114,7 @@ html(lang='en')
               a(href=coin.base + '/mining') Mining
               a(href=coin.base + '/pools') Mining pools
               a(href=coin.base + '/calculator') Mining calculator
+              a(href=coin.base + '/benchmarks') Miner benchmarks
               a(href=coin.base + '/market') Price and market
               a(href=coin.base + '/emission') Emission
               a(href=coin.base + '/richlist') Rich list
