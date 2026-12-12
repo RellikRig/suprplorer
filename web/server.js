@@ -714,7 +714,7 @@ function coinRouter(coin, redis) {
     }
     render(res, 'benchmarks', `${coin.name} Miner Benchmarks – live 24-hour tests of miners and pools`, {
       desc: `${coin.name} miner benchmarks: leading miners tested for 24 hours on their pools on identical GPUs, with the hashrate proven by accepted shares, power, efficiency, fees and the coins each pair earned.`,
-      tests });
+      tests, updates: (coin.suprbenchUpdates || []).map(u => ({ ...u, url: httpUrl(u.url), latestUrl: httpUrl(u.latestUrl) })) });
   }));
 
   r.get('/richlist', cached(), wrap(async (req, res) => {

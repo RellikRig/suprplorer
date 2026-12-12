@@ -32,6 +32,18 @@ block content
           | #{t.note || 'The test is not closed yet.'}
           |  Until it is closed, amounts are rounded (coins to half a coin, hashrates to three digits) so no pool can recognise the test miner.
 
+      if updates.length
+        .panel.bench-newer
+          each u in updates
+            p
+              b Newer #{u.miner}: #{u.summary}.
+              |  #{u.text}
+              if u.url
+                |
+                a.ext(href=u.url, rel='noopener', target='_blank') Release notes ↗
+              if u.latestUrl
+                a.ext(href=u.latestUrl, rel='noopener', target='_blank') Latest, v#{u.version} ↗
+
       .stats.four
         - var gm = /^(?:NVIDIA |AMD )?(.*?(?:\d{3,5}(?: Ti| XT| XTX| SUPER)?))\s*(.*)$/.exec(t.gpu || '')
         +stat('Card', gm ? gm[1] : (t.gpu || '–'), null, [gm && gm[2] ? gm[2].replace(/[()]/g, '').replace(/ (\d+ GB)/, ', $1') : null].concat((t.facts || []).slice(1)).filter(Boolean).join('; '))
@@ -103,6 +115,9 @@ block content
                       |  #{p.miner} #{p.version}
                     if ni >= 0
                       sup: a.bench-ref(href='#bench-n-' + t.id + '-' + (ni + 1), aria-label='Note ' + (ni + 1))= ni + 1
+                    - var upd = updates.find(u => u.miner === p.miner)
+                    if upd
+                      .bench-upd(title=upd.summary) newer: v#{upd.version}, #{upd.summary.replace(/^NEB /, '')}
                   td
                     if p.address
                       a.pool-link(href=coin.base + '/address/' + p.address, title='Payout address of ' + p.label + ' on this explorer')= p.pool

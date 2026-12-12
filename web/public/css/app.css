@@ -496,6 +496,11 @@ td:has(> .ext) { white-space: nowrap; }
 .bench-notes b { color: var(--text); font-weight: 600; }
 .bench-notes li:target { color: var(--text); }
 .bench-about { padding: 20px; }
+.bench-newer { padding: 14px 20px; margin-bottom: 18px; border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.bench-newer p { margin: 0; color: var(--muted); font-size: 13.5px; max-width: 110ch; }
+.bench-newer p + p { margin-top: 8px; }
+.bench-newer b { color: var(--accent); font-weight: 600; }
+.bench-upd { font-size: 12px; color: var(--accent); white-space: normal; margin-left: 13px; }
 .bench-about h2 { font-size: 16px; margin: 0 0 10px; }
 section.panel > p.empty { color: var(--muted); padding: 28px; text-align: center; margin: 0; }
 @media (max-width: 1440px) {
